@@ -1425,7 +1425,7 @@ async function copyText(t){
 /* ---------- init ---------- */
 function init(){
   loadStore();
-  const chips=['expressjs/express','pallets/flask','tj/commander.js','vuejs/core'];
+  const chips=['expressjs/express','pallets/flask','tj/commander.js','vuejs/core','affaan-m/ECC'];
   $('#chips').append(...chips.map(c=>h('button',{class:'chip',type:'button',onclick:()=>{ $('#repoInput').value=c; explore(c); }},c)));
   $('#form').addEventListener('submit',e=>{ e.preventDefault(); explore($('#repoInput').value); });
   for(const id of ['#homeBtn','#brandBtn']) $(id).addEventListener('click',()=>{ if(state.repo||!$('#heroErr').hidden) goHome(true); });
