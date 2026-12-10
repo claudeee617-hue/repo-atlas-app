@@ -2,6 +2,16 @@
 
 **Paste any public GitHub repo and watch it become a 3D city. Then let Claude, GPT and Gemini debate how good it is.**
 
+### [▶ Try it live](https://claudeee617-hue.github.io/repo-atlas-app/)
+
+[![The Flask repository drawn as a 3D city](docs/city-flask.png)](https://claudeee617-hue.github.io/repo-atlas-app/?repo=pallets/flask)
+
+*[Flask](https://claudeee617-hue.github.io/repo-atlas-app/?repo=pallets/flask) as a city: folders are districts, files are buildings, colour is file type.*
+
+**Open one in a click:** [Flask](https://claudeee617-hue.github.io/repo-atlas-app/?repo=pallets/flask) · [Express](https://claudeee617-hue.github.io/repo-atlas-app/?repo=expressjs/express) · [Requests](https://claudeee617-hue.github.io/repo-atlas-app/?repo=psf/requests) · or add `?repo=owner/name` for your own.
+
+## What you get
+
 Repo Atlas App is a single static web page. There is no backend, no build step and nothing to install.
 
 - **3D city map.** Folders become districts and files become buildings. A taller building means a bigger file. Hover for details, click to fly to a file, switch the colouring between file type, size and depth, isolate a language, or search by path.
