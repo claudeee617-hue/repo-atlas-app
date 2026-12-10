@@ -112,6 +112,25 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
 #toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0b1224f2;border:1px solid var(--line);border-radius:10px;padding:9px 16px;z-index:20;display:none;max-width:90vw}
 #toast.bad{border-color:#7f1d1d;color:#fecaca}
 #toast.good{border-color:#14532d}
+.top{box-shadow:0 1px 0 #5eead41f,0 10px 30px #0006;position:relative;z-index:2}
+.brand{background:linear-gradient(90deg,#e7ecf6,#5eead4);-webkit-background-clip:text;background-clip:text;color:transparent}
+.btn.primary{box-shadow:0 4px 18px #6366f155}
+.btn.primary:hover:not(:disabled){filter:brightness(1.12)}
+.btn[aria-pressed=true]{border-color:var(--accent);background:#12304a}
+.card{transition:border-color .2s,transform .2s}
+.card:hover{border-color:#2b3d68}
+.hero{animation:rise .6s ease-out both}
+.chip{transition:transform .15s,border-color .15s}
+.chip:hover{transform:translateY(-2px)}
+.seg,.hud .btn,.hud input,.lg{backdrop-filter:blur(8px)}
+.recent{margin-top:14px}
+.recent .chips{margin-top:6px}
+.tip{display:flex;gap:8px;padding:3px 0}
+.tip b{color:var(--good);min-width:34px}
+.skyline{position:absolute;left:0;right:0;bottom:0;height:34%;display:flex;align-items:flex-end;gap:4px;padding:0 8px;opacity:.28;pointer-events:none;overflow:hidden}
+.skyline i{flex:1;border-radius:3px 3px 0 0;background:linear-gradient(180deg,#5eead4,#6366f1 55%,transparent);transform-origin:bottom;animation:grow 1.1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}}
+@keyframes grow{from{transform:scaleY(0)}}
 @media (max-width:900px){
   body{overflow:auto;height:auto;min-height:100%}
   main{display:block}
@@ -119,8 +138,9 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
   .panel{border-left:0;border-top:1px solid var(--line)}
   .tabpanels{overflow:visible}
   .search{max-width:none}
+  .skyline{height:18%;opacity:.2}
 }
-@media (prefers-reduced-motion:reduce){.spin,.think{animation:none}}
+@media (prefers-reduced-motion:reduce){.spin,.think,.hero,.skyline i{animation:none}}
 </style>
 </head>
 <body>
@@ -136,12 +156,14 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
 <main>
   <section class="stage" id="stage" aria-label="3D repository city">
     <canvas id="gl"></canvas>
+    <div class="skyline" id="skyline" aria-hidden="true"></div>
     <div class="overlay">
       <div class="hero" id="hero">
         <div class="errbox" id="heroErr" hidden role="alert"></div>
         <h1>Paste any GitHub repo.<br><em>Watch it become a city.</em></h1>
         <p>Folders are districts, files are buildings, taller means bigger. Then a council of Claude, GPT and Gemini debates how good the repo really is.</p>
         <div class="chips" id="chips"></div>
+        <div class="recent" id="recent" hidden><span class="small muted">Recently explored</span><div class="chips" id="recentChips"></div></div>
       </div>
       <div class="busy" id="busy" hidden><div class="spin"></div><div id="busyText">Fetching repository…</div></div>
       <div class="hero" id="noGL" hidden><h1>3D view unavailable</h1><p>WebGL or the three.js library could not load here. The analysis panel still works, and so do the AI Council and the share card.</p></div>
@@ -150,6 +172,8 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
       <div class="seg" id="modeBtns" role="group" aria-label="Color by"></div>
       <button class="btn small" id="labelsBtn" aria-pressed="true">Labels</button>
       <button class="btn small" id="resetBtn">Reset view</button>
+      <button class="btn small" id="tourBtn" aria-pressed="false">▶ Tour</button>
+      <button class="btn small" id="snapBtn">Save image</button>
       <input id="findInput" placeholder="Find file…" aria-label="Find file" spellcheck="false">
     </div>
     <div class="legend" id="legend"></div>
@@ -489,7 +513,24 @@ function shade(hex,f){
   const c=[1,2,3].map(i=>Math.max(0,Math.min(255,Math.round(parseInt(m[i],16)*f))));
   return 'rgb('+c.join(',')+')';
 }
-const PURE={classify,parseRepoInput,buildModel,layoutModel,healthChecks,analyze,pickStartHere,buildContext,parseJSON,norm1,norm2,norm3,fmtBytes,fmtNum,shade,squarify,scoreLabel};
+function scoreTips(checks){
+  const how={readme:'Add a README that says what the project does and how to run it',license:'Add a LICENSE file',
+    tests:'Add a tests folder with at least one real test',ci:'Run your tests on every push with GitHub Actions',
+    docs:'Add a docs folder',contributing:'Add CONTRIBUTING.md',coc:'Add CODE_OF_CONDUCT.md',security:'Add SECURITY.md',
+    gitignore:'Add a .gitignore',manifest:'Add a build or dependency manifest',activity:'Push a recent commit (archived repos cannot earn this)',
+    desc:'Write a repository description',topics:'Add topics on the repository page'};
+  return checks.filter(c=>c.earned<c.max).map(c=>({id:c.id,gain:c.max-c.earned,text:how[c.id]||c.label}))
+    .sort((a,b)=>b.gain-a.gain);
+}
+function badgeMarkdown(score,url){
+  const color=score>=85?'brightgreen':score>=70?'green':score>=50?'yellow':'red';
+  return '[![Atlas score](https://img.shields.io/badge/atlas%20score-'+score+'%2F100-'+color+')]('+url+')';
+}
+function addRecent(list,name,max=5){
+  const rest=(Array.isArray(list)?list:[]).filter(x=>typeof x==='string'&&x.toLowerCase()!==name.toLowerCase());
+  return [name,...rest].slice(0,max);
+}
+const PURE={scoreTips,badgeMarkdown,addRecent,classify,parseRepoInput,buildModel,layoutModel,healthChecks,analyze,pickStartHere,buildContext,parseJSON,norm1,norm2,norm3,fmtBytes,fmtNum,shade,squarify,scoreLabel};
 // </pure>
 
 /* ================= UI ================= */
@@ -622,6 +663,7 @@ function updateRate(){
 
 /* ---------- 3D scene ---------- */
 const GL={ok:false};
+let growStart=0,tourTimer=null;
 let renderer,scene,camera,controls,raycaster,cityGroup,fileMesh,dirMesh,labelGroup,hoverBox,selBox,UNIT,fly=null,needPick=false,dummy;
 const mouse={x:0,y:0,cx:0,cy:0,inside:false};
 function initScene(){
@@ -688,6 +730,11 @@ function initScene(){
       const want=fly.camPos?fly.camPos.clone():fly.target.clone().add(dir.multiplyScalar(fly.dist));
       controls.target.lerp(fly.target,0.1); camera.position.lerp(want,0.1);
       if(controls.target.distanceTo(fly.target)<0.05&&camera.position.distanceTo(want)<0.15) fly=null;
+    }
+    if(growStart&&cityGroup){
+      const k=Math.min(1,(performance.now()-growStart)/1400);
+      cityGroup.scale.y=Math.max(0.01,1-Math.pow(1-k,3));
+      if(k===1) growStart=0;
     }
     controls.update();
     if(needPick){ needPick=false; hover(); }
@@ -772,6 +819,8 @@ function buildCity(){
       labelGroup.add(s);
     });
   labelGroup.visible=state.labels; cityGroup.add(labelGroup);
+  const still=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+  growStart=still?0:performance.now(); if(!still) cityGroup.scale.y=0.01;
   controls.autoRotate=!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
   fly=null; camera.position.copy(homeCam()); controls.target.set(0,0,0);
 }
@@ -821,6 +870,7 @@ async function explore(input){
 function loadRepo(parsed,data){
   const model=buildModel(data.entries,data.meta.name||parsed.repo);
   if(!model.root.fileCount){ throw new AtlasError('No files found in this repository.'); }
+  stopTour(); $('#skyline').hidden=true;
   state.repo=parsed; state.meta=data.meta; state.entries=data.entries; state.readme=data.readme; state.truncated=data.truncated;
   state.model=model; state.layout=layoutModel(model.root);
   state.analysis=analyze(state.layout,data.entries,data.meta);
@@ -832,10 +882,52 @@ function loadRepo(parsed,data){
   try{ history.replaceState(null,'','?repo='+parsed.owner+'/'+parsed.repo); }catch(e){}
   renderOverview(); renderLegend(); renderResults(); refreshConvene(); renderShare();
   showTab('overview');
+  // private repo names stay out of storage
+  if(!state.token){ store.set('atlas.recent',JSON.stringify(addRecent(recentList(),data.meta.full_name))); renderRecent(); }
   const notes=[];
   if(data.truncated) notes.push('GitHub truncated this huge tree, so the map is partial.');
   if(model.omitted) notes.push('Showing the '+state.layout.files.length.toLocaleString()+' largest of '+model.total.toLocaleString()+' files.');
   if(notes.length) toast(notes.join(' '));
+}
+
+/* ---------- tour, snapshot, recent repos ---------- */
+function tourStops(){
+  const an=state.analysis; if(!an) return [];
+  const seen=new Set(),out=[];
+  for(const p of [...an.startHere.map(s=>s.path),...an.biggest.slice(0,4).map(f=>f.path)]){
+    const f=state.fileByPath.get(p); if(f&&!seen.has(p)){ seen.add(p); out.push(f); }
+  }
+  return out;
+}
+function stopTour(){
+  clearInterval(tourTimer); tourTimer=null;
+  const b=$('#tourBtn'); b.textContent='▶ Tour'; b.setAttribute('aria-pressed','false');
+}
+function toggleTour(){
+  if(tourTimer) return stopTour();
+  const stops=tourStops(); if(!stops.length) return toast('Nothing to tour in this repo.');
+  let i=0;
+  const step=()=>{
+    if(i>=stops.length){ stopTour(); selectFile(null); $('#resetBtn').click(); return; }
+    const f=stops[i++]; selectFile(f,true); toast('Stop '+i+' of '+stops.length+': '+f.path);
+  };
+  const b=$('#tourBtn'); b.textContent='■ Stop tour'; b.setAttribute('aria-pressed','true');
+  showTab('overview'); step(); tourTimer=setInterval(step,3200);
+}
+function saveImage(){
+  if(!GL.ok||!state.repo) return;
+  renderer.render(scene,camera); // draw and read in the same task, or the buffer is already cleared
+  $('#gl').toBlob(b=>{
+    if(!b) return toast('Could not create the image.','bad');
+    const u=URL.createObjectURL(b); const a=h('a',{href:u,download:state.repo.repo+'-city.png'});
+    document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),2000);
+  },'image/png');
+}
+function recentList(){ try{ const v=JSON.parse(store.get('atlas.recent')||'[]'); return Array.isArray(v)?v:[]; }catch(e){ return []; } }
+function renderRecent(){
+  const list=recentList().filter(r=>parseRepoInput(r));
+  $('#recent').hidden=!list.length;
+  $('#recentChips').replaceChildren(...list.map(r=>h('button',{class:'chip',type:'button',onclick:()=>{ $('#repoInput').value=r; explore(r); }},r)));
 }
 
 /* ---------- panels ---------- */
@@ -880,6 +972,7 @@ function renderOverview(){
           h('span',{class:c.ok?'ok':c.partial?'part':'no'},c.ok?'✓':c.partial?'◐':'✗'),
           h('span',{style:{flex:1}},c.label,c.note?h('span',{class:'muted'},' · '+c.note):null),
           h('span',{class:'muted'},c.earned+'/'+c.max))))),
+    tipsCard(an),
     h('div',{class:'card'},
       h('h3',null,'City stats'),
       h('div',{class:'stats'},
@@ -898,6 +991,16 @@ function renderOverview(){
       h('h3',null,'Tallest towers'),
       an.biggest.map(f=>fileRow(f.path,fmtBytes(f.size)))));
   renderSelected();
+}
+function tipsCard(an){
+  const tips=scoreTips(an.checks);
+  return h('div',{class:'card'},
+    h('h3',null,tips.length?'Raise the score':'Full marks'),
+    tips.slice(0,4).map(t=>h('div',{class:'tip small'},h('b',null,'+'+t.gain),h('span',null,t.text))),
+    h('button',{class:'btn small',style:{marginTop:'8px'},onclick:async()=>{
+      const ok=await copyText(badgeMarkdown(an.score,shareUrl()));
+      toast(ok?'Badge copied. Paste it into your README.':'Copy failed.',ok?'good':'bad');
+    }},'Copy README badge'));
 }
 function stat(v,l){ return h('div',{class:'stat'},h('b',null,v),h('span',null,l)); }
 function fileRow(path,right){
@@ -1309,6 +1412,10 @@ function init(){
     for(const s of SEATS) state.seats[s.id].key='';
     buildSeats(); refreshConvene(); toast('All saved keys cleared.');
   });
+  $('#tourBtn').addEventListener('click',toggleTour);
+  $('#snapBtn').addEventListener('click',saveImage);
+  $('#skyline').append(...Array.from({length:36},(_,i)=>h('i',{style:{height:(18+((i*37)%83))+'%',animationDelay:(i*25)+'ms'}})));
+  renderRecent();
   initScene();
   const q=new URLSearchParams(location.search).get('repo');
   if(q){ $('#repoInput').value=q; explore(q); }

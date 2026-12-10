@@ -8,6 +8,9 @@ Repo Atlas App is a single static web page. There is no backend, no build step a
 - **Atlas score.** A quick 0-100 health check computed from the file tree and repo metadata: README, license, tests, CI, docs, contributing guide, recent activity and more. It is a heuristic, not a verdict on code quality.
 - **AI Council.** Up to three models review the repo from different angles (Claude as the Architect, GPT as the Skeptic, Gemini as the Mentor). They cross-examine each other's opinions, then a chair issues a verdict, a score and first steps for a newcomer. One key is enough: that model plays all three roles (solo mode). With two or three keys, every seat uses its own model, which gives a real cross-model debate. Google's AI Studio offers a free Gemini key, so you can try the whole flow without paying.
 - **Share card.** One click makes a 1200x630 PNG with an isometric render of the repo, its score and the council's headline, plus ready-to-post text.
+- **Guided tour.** One button flies the camera through the entry points and biggest files.
+- **Raise the score.** See which missing items are worth the most points, and copy a score badge for your README.
+- **Save image.** Download the current 3D view as a PNG.
 - **Deep links.** Open `index.html?repo=owner/name` to load a repo directly.
 
 ## Run it
@@ -35,6 +38,7 @@ Model names change often, so each one is an editable field. If a model name is r
 
 ### What happens to your keys and your data
 
+- The last five public repos you explored are listed on the start screen (stored in your browser only; nothing is recorded while a GitHub token is set).
 - Keys live in the page's memory and disappear when you refresh. You can opt in to remembering them in `localStorage` from the Settings tab.
 - Each key is sent only to its own provider, straight from your browser. There is no Repo Atlas App server.
 - The page's Content-Security-Policy only allows connections to `api.github.com` and the three AI providers.

@@ -19,6 +19,13 @@ const a = app.indexOf('// <pure>'), b = app.indexOf('// </pure>');
 if (a < 0 || b < 0) throw new Error('pure markers missing');
 const PURE = new Function(app.slice(a, b) + '\n;return PURE;')();
 
+// score tips, badge and recent list
+const tips = PURE.scoreTips([{ id: 'ci', label: 'CI', max: 14, earned: 0 }, { id: 'tests', label: 'Tests', max: 18, earned: 0 }, { id: 'readme', label: 'README', max: 12, earned: 12 }]);
+ok(tips.length === 2 && tips[0].id === 'tests' && tips[0].gain === 18, 'tips sorted by points, complete checks skipped');
+ok(PURE.badgeMarkdown(91, 'https://x.y').includes('91%2F100-brightgreen') && PURE.badgeMarkdown(20, 'u').includes('-red'), 'badge colour follows score');
+ok(PURE.addRecent(['a/b', 'c/d'], 'C/D').join() === 'C/D,a/b' && PURE.addRecent(['1/1','2/2','3/3','4/4','5/5'], '6/6').length === 5, 'recent list dedupes and caps');
+ok(PURE.addRecent('junk', 'a/b').join() === 'a/b', 'recent list survives bad storage');
+
 // parseRepoInput
 const P = PURE.parseRepoInput;
 ok(JSON.stringify(P('facebook/react')) === '{"owner":"facebook","repo":"react"}', 'owner/repo');
