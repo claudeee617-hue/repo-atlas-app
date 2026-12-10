@@ -19,6 +19,7 @@ button,input,textarea{font:inherit;color:inherit}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .top{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0b1224,#080d19);flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:.2px;font-size:16px;white-space:nowrap}
+button.brand{border:0;padding:0;cursor:pointer;font-family:inherit}
 .logo{width:22px;height:22px;border-radius:6px;background:conic-gradient(from 210deg,#5eead4,#a78bfa,#f472b6,#fbbf24,#5eead4);box-shadow:0 0 18px #5eead455}
 .search{flex:1;min-width:260px;display:flex;gap:8px;max-width:640px}
 .search input{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 12px;min-width:0}
@@ -146,7 +147,8 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
 <body>
 <noscript><p style="padding:20px">Repo Atlas App needs JavaScript to run.</p></noscript>
 <header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true"></span>Repo Atlas App</div>
+  <button class="brand" id="brandBtn" type="button" title="Back to the start screen"><span class="logo" aria-hidden="true"></span>Repo Atlas App</button>
+  <button class="btn" id="homeBtn" type="button" hidden>← Home</button>
   <form id="form" class="search" autocomplete="off">
     <input id="repoInput" placeholder="owner/repo or github.com/owner/repo" aria-label="GitHub repository" spellcheck="false">
     <button class="btn primary" id="goBtn" type="submit">Explore</button>
@@ -879,7 +881,12 @@ function loadRepo(parsed,data){
   if(GL.ok) buildCity();
   $('#busy').hidden=true; $('#hero').hidden=true; $('#hud').hidden=!GL.ok; $('#noGL').hidden=GL.ok;
   document.title=data.meta.full_name+' · Repo Atlas App';
-  try{ history.replaceState(null,'','?repo='+parsed.owner+'/'+parsed.repo); }catch(e){}
+  $('#homeBtn').hidden=false;
+  // leaving the start screen adds a history entry, so the browser's Back button returns to it
+  try{
+    const onRepo=new URLSearchParams(location.search).has('repo');
+    history[onRepo?'replaceState':'pushState'](null,'','?repo='+parsed.owner+'/'+parsed.repo);
+  }catch(e){}
   renderOverview(); renderLegend(); renderResults(); refreshConvene(); renderShare();
   showTab('overview');
   // private repo names stay out of storage
@@ -888,6 +895,21 @@ function loadRepo(parsed,data){
   if(data.truncated) notes.push('GitHub truncated this huge tree, so the map is partial.');
   if(model.omitted) notes.push('Showing the '+state.layout.files.length.toLocaleString()+' largest of '+model.total.toLocaleString()+' files.');
   if(notes.length) toast(notes.join(' '));
+}
+
+function goHome(addHistory){
+  if(state.busy) return;
+  if(state.abort) state.abort.abort();
+  stopTour(); if(GL.ok){ clearCity(); fly=null; }
+  state.repo=state.meta=state.entries=state.readme=state.model=state.layout=state.analysis=state.fileByPath=null;
+  state.selected=null; state.isolate=null; state.query=''; state.council=null; state.truncated=false;
+  for(const id of ['#hud','#noGL','#busy','#heroErr','#homeBtn']) $(id).hidden=true;
+  $('#hero').hidden=false; $('#skyline').hidden=false; $('#tooltip').style.display='none';
+  $('#repoInput').value=''; $('#findInput').value='';
+  document.title='Repo Atlas App · Explore any GitHub repo as a 3D city';
+  if(addHistory){ try{ history.pushState(null,'',location.pathname); }catch(e){} }
+  renderOverview(); renderLegend(); renderResults(); refreshConvene(); renderShare(); renderRecent();
+  showTab('overview');
 }
 
 /* ---------- tour, snapshot, recent repos ---------- */
@@ -1372,6 +1394,11 @@ function init(){
   const chips=['expressjs/express','pallets/flask','tj/commander.js','vuejs/core'];
   $('#chips').append(...chips.map(c=>h('button',{class:'chip',type:'button',onclick:()=>{ $('#repoInput').value=c; explore(c); }},c)));
   $('#form').addEventListener('submit',e=>{ e.preventDefault(); explore($('#repoInput').value); });
+  for(const id of ['#homeBtn','#brandBtn']) $(id).addEventListener('click',()=>{ if(state.repo||!$('#heroErr').hidden) goHome(true); });
+  window.addEventListener('popstate',()=>{
+    const r=new URLSearchParams(location.search).get('repo');
+    if(r){ $('#repoInput').value=r; explore(r); } else goHome(false);
+  });
   document.addEventListener('keydown',e=>{
     if(e.key==='/'&&!/^(INPUT|TEXTAREA)$/.test((e.target&&e.target.tagName)||'')){ e.preventDefault(); $('#repoInput').focus(); $('#repoInput').select(); }
   });
