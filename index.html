@@ -39,6 +39,14 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 440px}
 .hero h1{font-size:clamp(26px,4vw,40px);line-height:1.1;margin:0 0 12px;letter-spacing:-.5px}
 .hero h1 em{font-style:normal;background:linear-gradient(90deg,#5eead4,#a78bfa,#f472b6);-webkit-background-clip:text;background-clip:text;color:transparent}
 .hero p{color:var(--muted);margin:0 0 18px}
+.dropbox{display:flex;flex-direction:column;gap:10px;margin:0 0 16px;padding:18px;border:2px dashed #5eead4aa;border-radius:16px;background:#0f1930ee;transition:background .15s,border-color .15s}
+.dropbox label{font-weight:700;font-size:16px}
+.droprow{display:flex;gap:8px;flex-wrap:wrap}
+.droprow input{flex:1 1 220px;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font-size:16px}
+.droprow .btn{flex:1 0 auto}
+.droprow input:focus{border-color:var(--accent)}
+.dropbox.over{border-color:var(--accent);border-style:solid;background:#12304a}
+.hero p.trylabel{margin:0 0 8px}
 .chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
 .chip{background:#0f1930cc;border:1px solid var(--line);border-radius:999px;padding:5px 12px;cursor:pointer;font-size:13px}
 .chip:hover{border-color:var(--accent)}
@@ -136,6 +144,8 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
   body{overflow:auto;height:auto;min-height:100%}
   main{display:block}
   .stage{height:62vh;min-height:380px}
+  .stage.home{height:auto;display:flex;flex-direction:column}
+  .stage.home .overlay{position:relative;flex:1;padding:24px 16px}
   .panel{border-left:0;border-top:1px solid var(--line)}
   .tabpanels{overflow:visible}
   .search{max-width:none}
@@ -156,7 +166,7 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
   <span class="muted small">Press <span class="kbd">/</span> to focus</span>
 </header>
 <main>
-  <section class="stage" id="stage" aria-label="3D repository city">
+  <section class="stage home" id="stage" aria-label="3D repository city">
     <canvas id="gl"></canvas>
     <div class="skyline" id="skyline" aria-hidden="true"></div>
     <div class="overlay">
@@ -164,6 +174,15 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
         <div class="errbox" id="heroErr" hidden role="alert"></div>
         <h1>Paste any GitHub repo.<br><em>Watch it become a city.</em></h1>
         <p>Folders are districts, files are buildings, taller means bigger. Then a council of Claude, GPT and Gemini debates how good the repo really is.</p>
+        <form class="dropbox" id="heroForm" autocomplete="off">
+          <label for="heroInput">Paste your GitHub repo link here</label>
+          <div class="droprow">
+            <input id="heroInput" placeholder="https://github.com/owner/repo" spellcheck="false">
+            <button class="btn primary" type="submit">Build city</button>
+          </div>
+          <span class="small muted">or drag a repo link and drop it on this box</span>
+        </form>
+        <p class="small muted trylabel">No repo handy? Try one of these:</p>
         <div class="chips" id="chips"></div>
         <div class="recent" id="recent" hidden><span class="small muted">Recently explored</span><div class="chips" id="recentChips"></div></div>
       </div>
@@ -872,7 +891,7 @@ async function explore(input){
 function loadRepo(parsed,data){
   const model=buildModel(data.entries,data.meta.name||parsed.repo);
   if(!model.root.fileCount){ throw new AtlasError('No files found in this repository.'); }
-  stopTour(); $('#skyline').hidden=true;
+  stopTour(); $('#skyline').hidden=true; $('#stage').classList.remove('home'); $('#heroInput').value='';
   state.repo=parsed; state.meta=data.meta; state.entries=data.entries; state.readme=data.readme; state.truncated=data.truncated;
   state.model=model; state.layout=layoutModel(model.root);
   state.analysis=analyze(state.layout,data.entries,data.meta);
@@ -904,7 +923,7 @@ function goHome(addHistory){
   state.repo=state.meta=state.entries=state.readme=state.model=state.layout=state.analysis=state.fileByPath=null;
   state.selected=null; state.isolate=null; state.query=''; state.council=null; state.truncated=false;
   for(const id of ['#hud','#noGL','#busy','#heroErr','#homeBtn']) $(id).hidden=true;
-  $('#hero').hidden=false; $('#skyline').hidden=false; $('#tooltip').style.display='none';
+  $('#hero').hidden=false; $('#skyline').hidden=false; $('#stage').classList.add('home'); $('#tooltip').style.display='none';
   $('#repoInput').value=''; $('#findInput').value='';
   document.title='Repo Atlas App · Explore any GitHub repo as a 3D city';
   if(addHistory){ try{ history.pushState(null,'',location.pathname); }catch(e){} }
@@ -969,7 +988,7 @@ function ring(score,size){
 function renderOverview(){
   const root=$('#tab-overview'); root.replaceChildren();
   if(!state.repo){
-    root.append(h('div',{class:'empty'},h('h3',null,'No repo loaded yet'),h('p',null,'Paste a GitHub repo in the box above to build its city.')));
+    root.append(h('div',{class:'empty'},h('h3',null,'No repo loaded yet'),h('p',null,'Paste a GitHub repo link in the dashed box to build its city.')));
     return;
   }
   const {meta,analysis:an}=state;
@@ -1395,6 +1414,18 @@ function init(){
   $('#chips').append(...chips.map(c=>h('button',{class:'chip',type:'button',onclick:()=>{ $('#repoInput').value=c; explore(c); }},c)));
   $('#form').addEventListener('submit',e=>{ e.preventDefault(); explore($('#repoInput').value); });
   for(const id of ['#homeBtn','#brandBtn']) $(id).addEventListener('click',()=>{ if(state.repo||!$('#heroErr').hidden) goHome(true); });
+  $('#heroForm').addEventListener('submit',e=>{ e.preventDefault(); const v=$('#heroInput').value; if(parseRepoInput(v)) $('#repoInput').value=v; explore(v); });
+  // a dragged link can be dropped anywhere on the stage; without preventDefault the browser would leave the app
+  const stage=$('#stage'), box=$('#heroForm');
+  const isText=e=>{ const t=Array.from((e.dataTransfer&&e.dataTransfer.types)||[]); return t.includes('text/uri-list')||t.includes('text/plain'); };
+  stage.addEventListener('dragover',e=>{ if(!isText(e)) return; e.preventDefault(); box.classList.add('over'); });
+  stage.addEventListener('dragleave',e=>{ if(!stage.contains(e.relatedTarget)) box.classList.remove('over'); });
+  stage.addEventListener('drop',e=>{
+    box.classList.remove('over'); if(!isText(e)) return; e.preventDefault();
+    const v=(e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text/plain')).split(/\r?\n/).find(l=>l&&!l.startsWith('#'))||'';
+    if(parseRepoInput(v)) $('#repoInput').value=v.trim();
+    explore(v);
+  });
   window.addEventListener('popstate',()=>{
     const r=new URLSearchParams(location.search).get('repo');
     if(r){ $('#repoInput').value=r; explore(r); } else goHome(false);
