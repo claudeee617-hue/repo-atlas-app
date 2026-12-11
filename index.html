@@ -140,6 +140,10 @@ textarea.field{min-height:84px;resize:vertical;margin:10px 0}
 .skyline i{flex:1;border-radius:3px 3px 0 0;background:linear-gradient(180deg,#5eead4,#6366f1 55%,transparent);transform-origin:bottom;animation:grow 1.1s cubic-bezier(.2,.8,.2,1) both}
 @keyframes rise{from{opacity:0;transform:translateY(14px)}}
 @keyframes grow{from{transform:scaleY(0)}}
+/* the 3D start-screen city replaces the flat CSS skyline; the skyline stays as the fallback when WebGL is missing */
+.stage.gl .skyline{display:none}
+/* soft vignette so the headline and the paste box stay readable over the moving city */
+.stage.home.gl .overlay{background:radial-gradient(ellipse 60% 56% at 50% 47%,#070b14c2 0%,#070b1488 50%,#070b1400 100%)}
 /* start screen: never clip. Centre when it fits, scroll when it does not, and tighten up on short windows. */
 .stage.home .overlay{overflow:auto;pointer-events:auto}
 .stage.home .overlay>*{margin:auto}
@@ -702,6 +706,112 @@ const GL={ok:false};
 let growStart=0,tourTimer=null;
 let renderer,scene,camera,controls,raycaster,cityGroup,fileMesh,dirMesh,labelGroup,hoverBox,selBox,UNIT,fly=null,needPick=false,dummy;
 const mouse={x:0,y:0,cx:0,cy:0,inside:false};
+/* ---------- start-screen backdrop: a small procedural city that grows, lights up and slowly turns ---------- */
+let homeCity=null;
+function glowTexture(){
+  const c=document.createElement('canvas'); c.width=c.height=64; const g=c.getContext('2d');
+  const r=g.createRadialGradient(32,32,0,32,32,32);
+  r.addColorStop(0,'rgba(255,255,255,1)'); r.addColorStop(0.25,'rgba(255,255,255,0.55)'); r.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=r; g.fillRect(0,0,64,64); return new THREE.CanvasTexture(c);
+}
+function buildHomeCity(reduced){
+  const narrow=window.innerWidth<700;
+  const N=narrow?9:13, BLK=9, ST=3, K=3, pitch=BLK+ST, half=N*pitch/2, cell=BLK/K, bw=cell*0.74;
+  let seed=20261211; const rnd=()=>{ seed=(Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; };
+  const root=new THREE.Group(), city=new THREE.Group(); root.add(city);
+  // streets sit exactly on the grid lines, and the light pulses below run along the same lines
+  const grid=new THREE.GridHelper(N*pitch,N,0x26407a,0x16254a); grid.position.y=0.02; root.add(grid);
+  const floor=new THREE.Mesh(new THREE.PlaneGeometry(N*pitch+ST*2,N*pitch+ST*2),new THREE.MeshBasicMaterial({color:0x08101f}));
+  floor.rotation.x=-Math.PI/2; floor.position.y=-0.05; root.add(floor);
+  // buildings: tallest in the middle, with a few random towers. Colour runs teal to violet to pink with height.
+  const items=[];
+  for(let i=0;i<N;i++) for(let j=0;j<N;j++){
+    const x0=-half+ST/2+i*pitch, z0=-half+ST/2+j*pitch;
+    const dc=Math.hypot(x0+BLK/2,z0+BLK/2)/half, core=Math.exp(-Math.pow(dc/0.62,2)), district=0.7+0.6*rnd();
+    for(let a=0;a<K;a++) for(let b=0;b<K;b++){
+      let h=(1.6+Math.pow(core,1.4)*(10+rnd()*34)*district+rnd()*rnd()*5);
+      if(rnd()<0.01+0.07*core) h*=1.7;
+      h=Math.min(h,64);
+      const x=x0+cell*(a+0.5), z=z0+cell*(b+0.5);
+      items.push({x,z,h,d:Math.hypot(x,z)});
+    }
+  }
+  const maxH=items.reduce((m,o)=>Math.max(m,o.h),1);
+  const body=new THREE.InstancedMesh(UNIT,new THREE.MeshLambertMaterial({color:0xffffff,emissive:0x10244a}),items.length);
+  const roof=new THREE.InstancedMesh(UNIT,new THREE.MeshBasicMaterial({color:0xffffff}),items.length);
+  const c=new THREE.Color(), roofBase=new Float32Array(items.length*3);
+  items.forEach((o,i)=>{
+    const t=Math.min(1,o.h/maxH), hue=0.47+0.45*Math.pow(t,0.55);
+    dummy.position.set(o.x,0,o.z); dummy.scale.set(bw,o.h,bw); dummy.updateMatrix(); body.setMatrixAt(i,dummy.matrix);
+    c.setHSL(hue,0.7,0.36+0.26*t); body.setColorAt(i,c);
+    dummy.position.set(o.x,o.h,o.z); dummy.scale.set(bw*1.04,0.4,bw*1.04); dummy.updateMatrix(); roof.setMatrixAt(i,dummy.matrix);
+    c.setHSL(hue,0.9,0.66); roof.setColorAt(i,c); roofBase[i*3]=c.r; roofBase[i*3+1]=c.g; roofBase[i*3+2]=c.b;
+  });
+  body.frustumCulled=roof.frustumCulled=false; city.add(body); city.add(roof);
+  // light pulses that travel along the streets
+  const P=narrow?70:170, pos=new Float32Array(P*3), col=new Float32Array(P*3), lane=new Float32Array(P), axis=new Uint8Array(P), vel=new Float32Array(P), s=new Float32Array(P);
+  const pal=[new THREE.Color(0x5eead4),new THREE.Color(0xa78bfa),new THREE.Color(0xf472b6)];
+  for(let k=0;k<P;k++){
+    axis[k]=rnd()<0.5?0:1; lane[k]=-half+Math.floor(rnd()*(N+1))*pitch;
+    vel[k]=(5+rnd()*11)*(rnd()<0.5?-1:1); s[k]=(rnd()*2-1)*(half+ST);
+    const pc=pal[Math.floor(rnd()*3)]; col[k*3]=pc.r; col[k*3+1]=pc.g; col[k*3+2]=pc.b;
+    pos[k*3]=axis[k]?lane[k]:s[k]; pos[k*3+1]=0.5; pos[k*3+2]=axis[k]?s[k]:lane[k];
+  }
+  const pg=new THREE.BufferGeometry(); pg.setAttribute('position',new THREE.BufferAttribute(pos,3)); pg.setAttribute('color',new THREE.BufferAttribute(col,3));
+  const pm=new THREE.PointsMaterial({size:7,map:glowTexture(),vertexColors:true,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false});
+  const pulses=new THREE.Points(pg,pm); pulses.frustumCulled=false; root.add(pulses);
+  // a scan ring that sweeps outward from the centre and lights the rooftops as it passes
+  const ring=new THREE.Mesh(new THREE.RingGeometry(0.97,1,96).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({color:0x5eead4,transparent:true,opacity:0,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false,fog:false}));
+  ring.position.y=0.25; ring.visible=false; root.add(ring);
+  scene.add(root);
+  homeCity={root,city,body,roof,roofBase,items,flash:new Float32Array(items.length),pulses,pg,pm,lane,axis,vel,s,ring,half,pitch,N,still:reduced,t0:0,last:0,tmp:new THREE.Color()};
+  startHome(true);
+}
+// camera pose for the start screen: far enough that the whole city fits, further still on tall or narrow stages
+function fitHome(reset){
+  const H=homeCity; if(!H) return;
+  const asp=camera.aspect||1.5, dist=H.half*3.0*Math.pow(Math.max(1,1.15/asp),0.7);
+  const target=new THREE.Vector3(0,H.half*0.26,0);
+  const dir=reset?new THREE.Vector3(0.0,0.42,0.9):camera.position.clone().sub(controls.target);
+  dir.normalize(); controls.target.copy(target); camera.position.copy(target).add(dir.multiplyScalar(dist));
+}
+function startHome(first){
+  const H=homeCity; if(!H) return;
+  H.root.visible=true; H.last=0; fly=null;
+  H.city.scale.y=H.still?1:0.01; H.pm.opacity=H.still?1:0; H.t0=H.still?0:performance.now();
+  controls.autoRotate=!H.still; fitHome(true);
+}
+function stopHome(){ if(homeCity) homeCity.root.visible=false; }
+function updateHome(now){
+  const H=homeCity; if(!H||!H.root.visible) return;
+  const dt=H.last?Math.min(0.05,(now-H.last)/1000):0.016; H.last=now;
+  if(H.t0){
+    const k=Math.min(1,(now-H.t0)/1900);
+    H.city.scale.y=Math.max(0.01,1-Math.pow(1-k,3)); H.pm.opacity=k;
+    if(k===1) H.t0=0;
+  }
+  if(H.still) return;
+  const lim=H.half+3, a=H.pg.attributes.position.array;
+  for(let k=0;k<H.s.length;k++){
+    H.s[k]+=H.vel[k]*dt;
+    if(H.s[k]>lim) H.s[k]=-lim; else if(H.s[k]<-lim) H.s[k]=lim;
+    if(H.axis[k]){ a[k*3]=H.lane[k]; a[k*3+2]=H.s[k]; } else { a[k*3]=H.s[k]; a[k*3+2]=H.lane[k]; }
+  }
+  H.pg.attributes.position.needsUpdate=true;
+  // ring: starts after the city has grown, then repeats
+  const cycle=7.5, ph=((now-(H.born||(H.born=now)))/1000)%cycle, k=ph/cycle, R=k*H.half*1.55;
+  const ringOn=!H.t0;
+  H.ring.visible=ringOn; H.ring.scale.set(Math.max(R,0.01),1,Math.max(R,0.01)); H.ring.material.opacity=0.55*Math.pow(1-k,1.6);
+  let changed=false; const col=H.roof.instanceColor.array;
+  for(let i=0;i<H.items.length;i++){
+    const b=ringOn?Math.exp(-Math.pow((H.items[i].d-R)/6,2))*(1-k):0;
+    if(b>0.01||H.flash[i]>0.01){
+      H.flash[i]=b; changed=true;
+      for(let q=0;q<3;q++) col[i*3+q]=H.roofBase[i*3+q]+(1-H.roofBase[i*3+q])*b;
+    }
+  }
+  if(changed) H.roof.instanceColor.needsUpdate=true;
+}
 function initScene(){
   const canvas=$('#gl');
   try{
@@ -711,7 +821,7 @@ function initScene(){
     $('#heroErr').textContent='3D view unavailable (WebGL or the three.js library could not load). Analysis, the AI Council and the share card still work.';
     $('#heroErr').hidden=false; return;
   }
-  GL.ok=true;
+  GL.ok=true; $('#stage').classList.add('gl');
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
   renderer.setClearColor(0x070b14,1);
   scene=new THREE.Scene(); scene.fog=new THREE.FogExp2(0x070b14,0.0022);
@@ -740,8 +850,10 @@ function initScene(){
   const resize=()=>{
     const w=stage.clientWidth,hh=stage.clientHeight; if(!w||!hh) return;
     renderer.setSize(w,hh,false); camera.aspect=w/hh; camera.updateProjectionMatrix();
+    if(homeCity&&homeCity.root.visible) fitHome(false);
   };
   new ResizeObserver(resize).observe(stage); resize();
+  buildHomeCity(reduced);
   let down=null;
   canvas.addEventListener('pointermove',e=>{
     const r=canvas.getBoundingClientRect();
@@ -772,6 +884,7 @@ function initScene(){
       cityGroup.scale.y=Math.max(0.01,1-Math.pow(1-k,3));
       if(k===1) growStart=0;
     }
+    updateHome(performance.now());
     controls.update();
     if(needPick){ needPick=false; hover(); }
     renderer.render(scene,camera);
@@ -912,7 +1025,7 @@ function loadRepo(parsed,data){
   state.analysis=analyze(state.layout,data.entries,data.meta);
   state.fileByPath=new Map(state.layout.files.map(f=>[f.path,f]));
   state.selected=null; state.isolate=null; state.query=''; $('#findInput').value=''; state.council=null;
-  if(GL.ok) buildCity();
+  if(GL.ok){ stopHome(); buildCity(); }
   $('#busy').hidden=true; $('#hero').hidden=true; $('#hud').hidden=!GL.ok; $('#noGL').hidden=GL.ok;
   document.title=data.meta.full_name+' · Repo Atlas App';
   $('#homeBtn').hidden=false;
@@ -934,7 +1047,7 @@ function loadRepo(parsed,data){
 function goHome(addHistory){
   if(state.busy) return;
   if(state.abort) state.abort.abort();
-  stopTour(); if(GL.ok){ clearCity(); fly=null; }
+  stopTour(); if(GL.ok){ clearCity(); fly=null; startHome(false); }
   state.repo=state.meta=state.entries=state.readme=state.model=state.layout=state.analysis=state.fileByPath=null;
   state.selected=null; state.isolate=null; state.query=''; state.council=null; state.truncated=false;
   for(const id of ['#hud','#noGL','#busy','#heroErr','#homeBtn']) $(id).hidden=true;
